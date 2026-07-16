@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 
+const DRAG_HOLD_DELAY_MS = 1000
+
 function loadPosition(storageKey, fallback) {
   try {
     const saved = JSON.parse(localStorage.getItem(storageKey))
@@ -103,7 +105,7 @@ function DraggableFloatingControl({
       didDrag.current = true
       setHolding(false)
       setDragging(true)
-    }, 3000)
+    }, DRAG_HOLD_DELAY_MS)
   }
 
   const handlePointerMove = (event) => {

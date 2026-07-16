@@ -33,6 +33,67 @@ const taskTone = {
   Running: 'border-agent/30 bg-agent/10 text-agent',
 }
 
+function renderTaskMarkdown(markdown) {
+  if (!markdown?.trim()) return null
+
+  return markdown.split('\n').map((line, index) => {
+    if (line.startsWith('# ')) {
+      return (
+        <h3 className="mb-3 mt-1 text-lg font-semibold text-white" key={index}>
+          {line.replace(/^# /, '')}
+        </h3>
+      )
+    }
+
+    if (line.startsWith('## ')) {
+      return (
+        <h4 className="mb-2 mt-4 text-sm font-semibold text-agent" key={index}>
+          {line.replace(/^## /, '')}
+        </h4>
+      )
+    }
+
+    if (line.startsWith('### ')) {
+      return (
+        <h5 className="mb-1 mt-3 text-sm font-semibold text-slate-100" key={index}>
+          {line.replace(/^### /, '')}
+        </h5>
+      )
+    }
+
+    if (line.startsWith('- ')) {
+      return (
+        <div className="ml-1 flex gap-2 py-1 text-slate-300" key={index}>
+          <span className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-agent" />
+          <span>{line.replace(/^- /, '')}</span>
+        </div>
+      )
+    }
+
+    if (line.trim() === '---') {
+      return <div className="my-4 border-t border-white/10" key={index} />
+    }
+
+    if (!line.trim()) {
+      return <div className="h-2" key={index} />
+    }
+
+    if (line.trim().startsWith('```')) {
+      return (
+        <div className="py-1 font-mono text-xs text-slate-500" key={index}>
+          {line}
+        </div>
+      )
+    }
+
+    return (
+      <p className="py-1 text-slate-300" key={index}>
+        {line}
+      </p>
+    )
+  })
+}
+
 function ProjectTasksPage() {
   const { project } = useOutletContext()
   const dispatch = useDispatch()
@@ -41,6 +102,7 @@ function ProjectTasksPage() {
   const [expandedTaskId, setExpandedTaskId] = useState(null)
   const [loadingTaskId, setLoadingTaskId] = useState(null)
   const [deletingTaskId, setDeletingTaskId] = useState(null)
+  const [pendingDeleteTask, setPendingDeleteTask] = useState(null)
   const [detailError, setDetailError] = useState('')
   const runningTask = project.tasks.find((task) => task.status === 'Running')
 
@@ -111,15 +173,11 @@ function ProjectTasksPage() {
   }
 
   const deleteTask = async (task) => {
-    const confirmed = window.confirm(
-      `Delete task "${task.title}"?\n\nThis will remove the markdown, conversation, run metadata, and logs for this task.`,
-    )
-    if (!confirmed) return
-
     setDeletingTaskId(task.id)
     try {
       await dispatch(deleteProjectTask({ project, task })).unwrap()
       if (expandedTaskId === task.id) setExpandedTaskId(null)
+      setPendingDeleteTask(null)
     } finally {
       setDeletingTaskId(null)
     }
@@ -210,15 +268,17 @@ function ProjectTasksPage() {
                   >
                     {task.status}
                   </span>
-                  <button
-                    className="inline-flex h-9 items-center justify-center gap-2 rounded-lg bg-agent px-3 text-sm font-semibold text-white transition hover:bg-[#6575F5] disabled:cursor-not-allowed disabled:opacity-40"
-                    disabled={!canRunTask(task)}
-                    onClick={() => runTask(task)}
-                    type="button"
-                  >
-                    <Play className="h-4 w-4" />
-                    {runButtonLabel(task)}
-                  </button>
+                  {task.status !== 'Completed' && (
+                    <button
+                      className="inline-flex h-9 items-center justify-center gap-2 rounded-lg bg-agent px-3 text-sm font-semibold text-white transition hover:bg-[#6575F5] disabled:cursor-not-allowed disabled:opacity-40"
+                      disabled={!canRunTask(task)}
+                      onClick={() => runTask(task)}
+                      type="button"
+                    >
+                      <Play className="h-4 w-4" />
+                      {runButtonLabel(task)}
+                    </button>
+                  )}
                   {task.hasMarkdownPlan !== false && (
                     <>
                       <button
@@ -244,7 +304,7 @@ function ProjectTasksPage() {
                   <button
                     className="inline-flex h-9 items-center justify-center gap-2 rounded-lg border border-rose-400/25 px-3 text-sm font-semibold text-rose-200 transition hover:border-rose-300/60 disabled:cursor-not-allowed disabled:opacity-50"
                     disabled={deletingTaskId === task.id || task.status === 'Running'}
-                    onClick={() => deleteTask(task)}
+                    onClick={() => setPendingDeleteTask(task)}
                     type="button"
                   >
                     <Trash2 className="h-4 w-4" />
@@ -293,6 +353,17 @@ function ProjectTasksPage() {
                           <span className="break-all font-mono">{task.logPath}</span>
                         </div>
                       )}
+                      {task.markdownPlan && (
+                        <div className="mt-3 rounded-lg border border-white/10 bg-black/20 p-3">
+                          <div className="mb-2 flex items-center gap-2 text-sm font-medium text-white">
+                            <FileText className="h-4 w-4 text-agent" />
+                            Task markdown preview
+                          </div>
+                          <div className="max-h-72 overflow-auto rounded-lg border border-white/10 bg-black/20 px-3 py-3 text-sm leading-6">
+                            {renderTaskMarkdown(task.markdownPlan)}
+                          </div>
+                        </div>
+                      )}
                       {task.logExcerpt && (
                         <div
                           className={`mt-3 rounded-lg border p-3 ${
@@ -333,6 +404,54 @@ function ProjectTasksPage() {
           )
         })}
       </div>
+
+      {pendingDeleteTask && (
+        <div className="fixed inset-0 z-50 grid place-items-center bg-black/70 px-4 backdrop-blur-sm">
+          <div className="w-full max-w-md rounded-lg border border-rose-400/30 bg-panel p-5 shadow-2xl shadow-black/60">
+            <div className="mx-auto grid h-12 w-12 place-items-center rounded-full border border-rose-400/30 bg-rose-400/10 text-rose-200">
+              <Trash2 className="h-5 w-5" />
+            </div>
+            <div className="mt-4 text-center">
+              <h3 className="text-lg font-semibold text-white">Delete this task?</h3>
+              <p className="mt-2 text-sm leading-6 text-slate-400">
+                This will remove the markdown plan, conversation JSON, run metadata,
+                shell script, and log file for this task only.
+              </p>
+            </div>
+            <div className="mt-4 rounded-lg border border-white/10 bg-black/25 p-3">
+              <p className="text-xs uppercase tracking-wide text-slate-500">
+                Task {pendingDeleteTask.sequence || 'N/A'}
+              </p>
+              <p className="mt-1 break-words text-sm font-medium text-white">
+                {pendingDeleteTask.title}
+              </p>
+            </div>
+            <div className="mt-5 grid gap-2 sm:grid-cols-2">
+              <button
+                className="inline-flex h-11 items-center justify-center rounded-lg border border-white/10 px-4 text-sm font-semibold text-slate-300 transition hover:border-white/20 hover:text-white disabled:cursor-not-allowed disabled:opacity-50"
+                disabled={deletingTaskId === pendingDeleteTask.id}
+                onClick={() => setPendingDeleteTask(null)}
+                type="button"
+              >
+                Cancel
+              </button>
+              <button
+                className="inline-flex h-11 items-center justify-center gap-2 rounded-lg bg-rose-500 px-4 text-sm font-semibold text-white transition hover:bg-rose-400 disabled:cursor-not-allowed disabled:opacity-60"
+                disabled={deletingTaskId === pendingDeleteTask.id}
+                onClick={() => deleteTask(pendingDeleteTask)}
+                type="button"
+              >
+                {deletingTaskId === pendingDeleteTask.id ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <Trash2 className="h-4 w-4" />
+                )}
+                {deletingTaskId === pendingDeleteTask.id ? 'Deleting...' : 'Delete task'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   )
 }
